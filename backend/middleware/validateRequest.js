@@ -66,6 +66,7 @@ function validateLogin(req, res, next) {
 
   const email = normalizeText(req.body.email)?.toLowerCase();
   const { password } = req.body;
+  const rememberMe = req.body.rememberMe ?? false;
 
   if (typeof email !== "string" || !/^\S+@\S+\.\S+$/.test(email)) {
     return sendError(res, 400, "INVALID_EMAIL", "Email không hợp lệ.");
@@ -78,8 +79,16 @@ function validateLogin(req, res, next) {
       "Mật khẩu không được để trống.",
     );
   }
+  if (typeof rememberMe !== "boolean") {
+    return sendError(
+      res,
+      400,
+      "INVALID_REMEMBER_ME",
+      "Lựa chọn ghi nhớ đăng nhập không hợp lệ.",
+    );
+  }
 
-  req.body = { email, password };
+  req.body = { email, password, rememberMe };
   return next();
 }
 
@@ -96,6 +105,7 @@ function validateTodo(req, res, next) {
   const reminder = req.body.reminder || null;
   const priority = req.body.priority || "Trung bình";
   const category = req.body.category || "Khác";
+  const clientId = req.body.clientId;
 
   if (typeof title !== "string" || title.length < 1 || title.length > 200) {
     return sendError(
@@ -127,8 +137,15 @@ function validateTodo(req, res, next) {
   if (!CATEGORIES.includes(category)) {
     return sendError(res, 400, "INVALID_CATEGORY", "Danh mục không hợp lệ.");
   }
+  if (
+    clientId !== undefined &&
+    (typeof clientId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientId))
+  ) {
+    return sendError(res, 400, "INVALID_CLIENT_ID", "Mã công việc không hợp lệ.");
+  }
 
-  req.body = { title, note: note || null, reminder, priority, category };
+  req.body = { title, note: note || null, reminder, priority, category, clientId };
   return next();
 }
 

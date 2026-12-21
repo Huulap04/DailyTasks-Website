@@ -14,6 +14,7 @@ function Login() {
   });
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
 
   const handleChange = (e) => {
     setForm({
@@ -28,7 +29,7 @@ function Login() {
     setIsSubmitting(true);
 
     try {
-      const res = await API.post("/auth/login", form);
+      const res = await API.post("/auth/login", { ...form, rememberMe });
 
       login(res.data.token, res.data.user);
 
@@ -90,8 +91,12 @@ function Login() {
 
             <div className="form-row">
               <label className="remember">
-                <input type="checkbox" />
-                <span>Ghi nhớ tôi</span>
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(event) => setRememberMe(event.target.checked)}
+                />
+                <span>Ghi nhớ tôi (30 ngày)</span>
               </label>
 
               <a href="#" className="small-link">

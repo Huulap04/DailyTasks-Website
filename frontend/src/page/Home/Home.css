@@ -32,3 +32,12 @@ body:has(.workspace) { margin: 0; background: var(--surface); }
 @media (min-width:651px) and (max-width:700px){.workspace-sidebar{display:none}.workspace-main{width:100%;margin-left:0}.workspace-tabs{display:none}.mobile-logo{display:block}.workspace-topbar{height:60px;padding-inline:20px}.workspace-content{padding-inline:20px}.task-stats{grid-template-columns:1fr}.task-board__controls{align-items:stretch;flex-direction:column}.task-board__actions .primary-button{flex:1}}
 @media (max-width:650px){.workspace-content{padding-bottom:calc(40px + env(safe-area-inset-bottom))}.undo-toast{bottom:calc(16px + env(safe-area-inset-bottom))}}
 @media (max-width:390px){.workspace-topbar{padding-inline:12px}.workspace-content{padding-inline:12px}.topbar-actions{gap:3px}.icon-button{width:36px;height:36px}.account-button{padding-right:3px}.task-board{padding:10px}.primary-button{padding-inline:11px}.task-row{padding-inline:8px}.todo-badge{max-width:116px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+.sync-status--offline { color: #9f1239; background: #ffe4e6; }
+.sync-status--offline i { color: #e11d48; }
+.sync-status--pending { color: #92400e; background: #fef3c7; }
+.sync-status--pending i { color: #d97706; }
+.workspace-banner--offline { border-color: #fecdd3; color: #9f1239; background: #fff1f2; }
+.workspace-banner--offline i { color: #e11d48; }
+.workspace--dark .workspace-banner--offline { border-color: #6b2638; color: #fecdd3; background: #321c2b; }
+.workspace-banner__retry { padding: 6px 10px; border: 0; border-radius: 8px; color: #fff; background: var(--primary); font-size: 11px; font-weight: 700; cursor: pointer; }

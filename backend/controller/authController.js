@@ -42,7 +42,7 @@ const register = async (req, res) => {
 //=========Login===============
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, rememberMe } = req.body;
 
     // Check user
     const result = await pool.query(
@@ -71,7 +71,7 @@ const login = async (req, res) => {
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: "1d",
+        expiresIn: rememberMe ? "30d" : "1d",
       }
     );
 
