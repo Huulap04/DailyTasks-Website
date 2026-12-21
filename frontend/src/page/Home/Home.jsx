@@ -11,6 +11,18 @@ import AppLogo from "../../components/AppLogo.jsx";
 import TaskStats from "../../components/TaskStats.jsx";
 import TaskRow from "../../components/TaskRow.jsx";
 import ConfirmDialog from "../../components/ConfirmDialog.jsx";
+import {
+  cacheServerTodos,
+  getCachedTodos,
+  getPendingTodoMutations,
+  makeClientId,
+  queueTodoCreate,
+  queueTodoDelete,
+  queueTodoUpdate,
+  removeCachedTodo,
+  upsertCachedTodo,
+} from "../../offline/offlineTodoStore.js";
+import { syncPendingTodos } from "../../offline/syncTodos.js";
 
 const PAGE_SIZE = 8;
 const priorityOrder = { Cao: 0, "Trung bình": 1, Thấp: 2 };
@@ -31,6 +43,7 @@ const isOverdue = (todo) =>
 function Home() {
   const navigate = useNavigate();
   const { user, logout, token } = useAuth();
+  const userId = user?.id;
   const [todos, setTodos] = useState([]);
   const [filterType, setFilterType] = useState("all");
   const [priority, setPriority] = useState("all");
@@ -53,24 +66,71 @@ function Home() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncError, setSyncError] = useState("");
   const [undoTodo, setUndoTodo] = useState(null);
   const undoTimer = useRef(null);
   const searchInputRef = useRef(null);
+  const syncInProgress = useRef(false);
 
   const loadTodos = useCallback(async () => {
-    await Promise.resolve();
     setIsLoading(true);
     setLoadError("");
 
     try {
+      if (!navigator.onLine) {
+        setTodos(await getCachedTodos(userId));
+        setPendingCount((await getPendingTodoMutations(userId)).length);
+        setIsOnline(false);
+        return;
+      }
+
       const res = await API.get("/todos");
-      setTodos(res.data);
+      await cacheServerTodos(userId, res.data);
+      setTodos(await getCachedTodos(userId));
+      setPendingCount((await getPendingTodoMutations(userId)).length);
+      setIsOnline(true);
     } catch (error) {
-      setLoadError(getErrorMessage(error, "Không thể tải danh sách công việc."));
+      if (!error.response) {
+        try {
+          setTodos(await getCachedTodos(userId));
+          setPendingCount((await getPendingTodoMutations(userId)).length);
+          setIsOnline(false);
+        } catch (storageError) {
+          setLoadError("Không thể đọc dữ liệu đã lưu trên thiết bị.");
+          console.error("Could not load cached todos:", storageError);
+        }
+      } else {
+        setLoadError(getErrorMessage(error, "Không thể tải danh sách công việc."));
+      }
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
+
+  const syncQueuedChanges = useCallback(async () => {
+    if (!token || !userId || !navigator.onLine || syncInProgress.current) return;
+
+    syncInProgress.current = true;
+    try {
+      const pending = await getPendingTodoMutations(userId);
+      if (pending.length === 0) return;
+
+      await syncPendingTodos(userId);
+      setSyncError("");
+      setIsOnline(true);
+      await loadTodos();
+    } catch (error) {
+      if (!error.response) setIsOnline(false);
+      setSyncError(
+        getErrorMessage(error, "Không thể đồng bộ công việc đang chờ."),
+      );
+      setPendingCount((await getPendingTodoMutations(userId)).length);
+    } finally {
+      syncInProgress.current = false;
+    }
+  }, [loadTodos, token, userId]);
 
   useEffect(() => {
     if (!token) {
@@ -78,10 +138,36 @@ function Home() {
       return;
     }
 
-    // This is an asynchronous server request; its state updates occur after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadTodos();
-  }, [loadTodos, navigate, token]);
+    let active = true;
+    const initialize = async () => {
+      await loadTodos();
+      if (active && navigator.onLine) await syncQueuedChanges();
+    };
+    initialize();
+    return () => {
+      active = false;
+    };
+  }, [loadTodos, navigate, syncQueuedChanges, token]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncQueuedChanges();
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [syncQueuedChanges]);
+
+  const refreshCachedTodos = async () => {
+    setTodos(await getCachedTodos(userId));
+    setPendingCount((await getPendingTodoMutations(userId)).length);
+  };
+  const isOffline = !isOnline || !navigator.onLine;
 
   useEffect(() => {
     localStorage.setItem("darkMode", String(darkMode));
@@ -91,13 +177,30 @@ function Home() {
 
   const addTodo = async (data) => {
     setActionError("");
+    const todoData = {
+      title: data.title,
+      note: data.note || null,
+      reminder: data.reminder || null,
+      priority: data.priority || "Trung bình",
+      category: data.category || "Khác",
+    };
+
+    if (isOffline) {
+      try {
+        await queueTodoCreate(user.id, todoData);
+        await refreshCachedTodos();
+        return true;
+      } catch (error) {
+        setActionError("Không thể lưu công việc trên thiết bị.");
+        console.error("Could not queue offline todo:", error);
+        return false;
+      }
+    }
+
     try {
       await API.post("/todos", {
-        title: data.title,
-        note: data.note || null,
-        reminder: data.reminder || null,
-        priority: data.priority || null,
-        category: data.category || null,
+        ...todoData,
+        clientId: makeClientId(),
       });
       await loadTodos();
       return true;
@@ -109,11 +212,27 @@ function Home() {
 
   const toggleTodo = async (id, completed) => {
     setActionError("");
+    const nextCompleted = !completed;
+    if (isOffline) {
+      try {
+        await queueTodoUpdate(user.id, id, "toggle", { completed: nextCompleted });
+        await refreshCachedTodos();
+        return true;
+      } catch (error) {
+        setActionError("Không thể lưu thay đổi trên thiết bị.");
+        console.error("Could not queue offline todo update:", error);
+        return false;
+      }
+    }
+
     try {
-      await API.put(`/todos/${id}`, { completed: !completed });
-      setTodos((currentTodos) => currentTodos.map((todo) => (
-        todo.id === id ? { ...todo, completed: !completed } : todo
+      const todo = todos.find((item) => item.id === id);
+      await API.put(`/todos/${todo?.remoteId || id}`, { completed: nextCompleted });
+      const updatedTodo = { ...todo, completed: nextCompleted };
+      setTodos((currentTodos) => currentTodos.map((item) => (
+        item.id === id ? updatedTodo : item
       )));
+      await upsertCachedTodo(user.id, updatedTodo);
       return true;
     } catch (error) {
       setActionError(getErrorMessage(error, "Không thể cập nhật công việc."));
@@ -130,8 +249,27 @@ function Home() {
     }
 
     setActionError("");
+    if (isOffline) {
+      try {
+        await queueTodoDelete(user.id, id);
+        await refreshCachedTodos();
+        setSelectedIds((currentIds) => currentIds.filter((todoId) => todoId !== id));
+        if (allowUndo) {
+          clearTimeout(undoTimer.current);
+          setUndoTodo(todoToDelete);
+          undoTimer.current = setTimeout(() => setUndoTodo(null), 6000);
+        }
+        return true;
+      } catch (error) {
+        setActionError("Không thể xóa công việc đã lưu trên thiết bị.");
+        console.error("Could not queue offline todo deletion:", error);
+        return false;
+      }
+    }
+
     try {
-      await API.delete(`/todos/${id}`);
+      await API.delete(`/todos/${todoToDelete.remoteId || id}`);
+      await removeCachedTodo(user.id, id);
       setTodos((currentTodos) => currentTodos.filter((todo) => todo.id !== id));
       setSelectedIds((currentIds) => currentIds.filter((todoId) => todoId !== id));
 
@@ -154,13 +292,24 @@ function Home() {
     clearTimeout(undoTimer.current);
 
     try {
-      const response = await API.post("/todos", {
+      const restoredTodo = {
         title: todoToRestore.title,
         note: todoToRestore.note,
         reminder: todoToRestore.reminder,
         priority: todoToRestore.priority,
         category: todoToRestore.category,
+      };
+      if (isOffline) {
+        await queueTodoCreate(user.id, restoredTodo);
+        await refreshCachedTodos();
+        return;
+      }
+
+      const response = await API.post("/todos", {
+        ...restoredTodo,
+        clientId: makeClientId(),
       });
+      await upsertCachedTodo(user.id, response.data.todo);
       setTodos((currentTodos) => [response.data.todo, ...currentTodos]);
     } catch (error) {
       setActionError(getErrorMessage(error, "Không thể khôi phục công việc."));
@@ -169,11 +318,31 @@ function Home() {
 
   const editTodo = async (id, data) => {
     setActionError("");
+    if (isOffline) {
+      try {
+        await queueTodoUpdate(user.id, id, "edit", data);
+        await refreshCachedTodos();
+        setSelectedTodo(null);
+        return true;
+      } catch (error) {
+        setActionError("Không thể lưu thay đổi trên thiết bị.");
+        console.error("Could not queue offline todo edit:", error);
+        return false;
+      }
+    }
+
     try {
-      const response = await API.patch(`/todos/${id}`, data);
+      const todo = todos.find((item) => item.id === id);
+      const response = await API.patch(`/todos/${todo?.remoteId || id}`, data);
+      const updatedTodo = {
+        ...response.data.todo,
+        id: String(response.data.todo.id),
+        remoteId: response.data.todo.id,
+      };
       setTodos((currentTodos) => currentTodos.map((todo) => (
-        todo.id === id ? response.data.todo : todo
+        todo.id === id ? updatedTodo : todo
       )));
+      await upsertCachedTodo(user.id, updatedTodo);
       setSelectedTodo(null);
       return true;
     } catch (error) {
@@ -236,8 +405,29 @@ function Home() {
     const todoIds = selectedIds.filter((id) => todos.some((todo) => todo.id === id && !todo.completed));
     if (todoIds.length === 0) return;
     setActionError("");
+    if (isOffline) {
+      try {
+        await Promise.all(todoIds.map((id) =>
+          queueTodoUpdate(user.id, id, "toggle", { completed: true }),
+        ));
+        await refreshCachedTodos();
+        setSelectedIds([]);
+        return;
+      } catch (error) {
+        setActionError("Không thể lưu các thay đổi trên thiết bị.");
+        console.error("Could not queue offline bulk completion:", error);
+        return;
+      }
+    }
+
     try {
-      await Promise.all(todoIds.map((id) => API.put(`/todos/${id}`, { completed: true })));
+      const selectedTodos = todos.filter((todo) => todoIds.includes(todo.id));
+      await Promise.all(selectedTodos.map((todo) =>
+        API.put(`/todos/${todo.remoteId || todo.id}`, { completed: true }),
+      ));
+      await Promise.all(selectedTodos.map((todo) =>
+        upsertCachedTodo(user.id, { ...todo, completed: true }),
+      ));
       setTodos((currentTodos) => currentTodos.map((todo) => (
         todoIds.includes(todo.id) ? { ...todo, completed: true } : todo
       )));
@@ -264,8 +454,25 @@ function Home() {
 
     setDeleteRequest(null);
     setActionError("");
+    if (isOffline) {
+      try {
+        await Promise.all(selectedIds.map((id) => queueTodoDelete(user.id, id)));
+        await refreshCachedTodos();
+        setSelectedIds([]);
+        return;
+      } catch (error) {
+        setActionError("Không thể xóa các công việc đã lưu trên thiết bị.");
+        console.error("Could not queue offline bulk deletion:", error);
+        return;
+      }
+    }
+
     try {
-      await Promise.all(selectedIds.map((id) => API.delete(`/todos/${id}`)));
+      const selectedTodos = todos.filter((todo) => selectedIds.includes(todo.id));
+      await Promise.all(selectedTodos.map((todo) =>
+        API.delete(`/todos/${todo.remoteId || todo.id}`),
+      ));
+      await Promise.all(selectedIds.map((id) => removeCachedTodo(user.id, id)));
       setTodos((currentTodos) => currentTodos.filter((todo) => !selectedIds.includes(todo.id)));
       setSelectedIds([]);
     } catch (error) {
@@ -285,7 +492,10 @@ function Home() {
     <main className={`workspace ${darkMode ? "workspace--dark" : ""} ${isSidebarCollapsed ? "workspace--sidebar-collapsed" : ""}`}>
       <aside className="workspace-sidebar">
         <div className="sidebar-brand"><AppLogo /><button className="sidebar-toggle" type="button" aria-label="Thu gọn điều hướng" onClick={() => setIsSidebarCollapsed((current) => !current)}><i className="fa-solid fa-chevron-left" /></button></div>
-        <p className="sync-status"><i className="fa-solid fa-circle" /> Đã lưu trực tuyến</p>
+        <p className={`sync-status ${isOffline ? "sync-status--offline" : pendingCount ? "sync-status--pending" : ""}`}>
+          <i className={`fa-solid ${isOffline ? "fa-wifi" : pendingCount ? "fa-arrows-rotate" : "fa-circle-check"}`} />
+          {isOffline ? "Ngoại tuyến" : pendingCount ? `Chờ đồng bộ (${pendingCount})` : "Đã đồng bộ"}
+        </p>
         <p className="sidebar-label">Không gian làm việc</p>
         <nav className="sidebar-nav" aria-label="Điều hướng công việc">
           <button className="is-active" type="button"><i className="fa-regular fa-calendar-days" />Hôm nay</button>
@@ -308,7 +518,28 @@ function Home() {
 
         <div className="workspace-content" aria-busy={isLoading}>
           <section className="workspace-intro"><div><p>Không gian cá nhân</p><h1>Chào {user?.username || "bạn"}, hôm nay làm gì?</h1></div><span>{new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" })}</span></section>
-          <div className="workspace-banner"><span><i className="fa-solid fa-cloud-arrow-up" /> Đồng bộ đám mây • Trực tuyến</span><span className="workspace-banner__hint">Mọi thay đổi được lưu tự động</span></div>
+          <div className={`workspace-banner ${isOffline ? "workspace-banner--offline" : ""}`}>
+            <span>
+              <i className={`fa-solid ${isOffline ? "fa-wifi" : "fa-cloud-arrow-up"}`} />
+              {isOffline
+                ? "Ngoại tuyến • Thay đổi sẽ đồng bộ khi có mạng"
+                : pendingCount
+                  ? `Đang chờ đồng bộ ${pendingCount} thay đổi`
+                  : "Đồng bộ đám mây • Trực tuyến"}
+            </span>
+            <span className="workspace-banner__hint">
+              {isOffline ? "Dữ liệu được lưu trên thiết bị này" : "Mọi thay đổi được lưu tự động"}
+            </span>
+            {!isOnline && navigator.onLine && (
+              <button
+                className="workspace-banner__retry"
+                type="button"
+                onClick={pendingCount ? syncQueuedChanges : loadTodos}
+              >
+                Thử kết nối lại
+              </button>
+            )}
+          </div>
 
           <TaskStats activeCount={activeCount} completedCount={completedCount} overdueCount={overdueCount} totalCount={todos.length} />
 
@@ -325,6 +556,7 @@ function Home() {
 
             {isBulkMode && <div className="bulk-toolbar"><strong>{selectedIds.length ? `Đã chọn ${selectedIds.length} công việc` : "Chọn các công việc cần thao tác"}</strong><div><button type="button" disabled={!selectedIds.length} onClick={completeSelected}><i className="fa-solid fa-check" />Hoàn thành</button><button className="danger" type="button" disabled={!selectedIds.length} onClick={deleteSelected}><i className="fa-solid fa-trash" />Xóa</button><button type="button" onClick={exitBulkMode}>Xong</button></div></div>}
             {actionError && <p className="todo-feedback" role="alert">{actionError}</p>}
+            {syncError && <p className="todo-feedback" role="status">{syncError} Sẽ thử đồng bộ lại khi có kết nối.</p>}
 
             <div className="task-list-header"><div className="task-view-tabs"><span className="is-active">Tất cả ({filteredTodos.length})</span><span>Đang làm ({activeCount})</span><span>Đã xong ({completedCount})</span></div><span>Sắp xếp: <strong>{sortBy === "reminder_asc" ? "Hạn gần nhất" : "Mới tạo"}</strong></span></div>
             <ul className="task-list">

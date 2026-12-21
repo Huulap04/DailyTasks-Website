@@ -23,14 +23,16 @@ const getTodos = async (req, res) => {
 // ===== ADD TODO =====
 const addTodo = async (req, res) => {
   try {
-    const { title, note, reminder, priority, category } = req.body;
+    const { title, note, reminder, priority, category, clientId } = req.body;
     const userId = req.user.id;
 
     const result = await pool.query(
-      `INSERT INTO todos (title, note, reminder, priority, category, completed, "userId")
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO todos (title, note, reminder, priority, category, completed, "userId", client_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT ("userId", client_id) WHERE client_id IS NOT NULL
+       DO UPDATE SET client_id = EXCLUDED.client_id
        RETURNING *`,
-      [title, note, reminder, priority, category, false, userId],
+      [title, note, reminder, priority, category, false, userId, clientId || null],
     );
 
     return res.status(201).json({
