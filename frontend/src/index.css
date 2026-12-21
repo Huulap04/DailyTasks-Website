@@ -30,8 +30,8 @@
 }
 
 html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
-html { overflow-x: clip; }
-body { background: var(--ds-color-bg); }
+html { overflow-x: clip; overscroll-behavior-x: none; }
+body { overflow-x: clip; overscroll-behavior-x: none; background: var(--ds-color-bg); }
 *, *::before, *::after { box-sizing: border-box; }
 button, input, textarea, select { font: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #818cf8; outline-offset: 2px; }

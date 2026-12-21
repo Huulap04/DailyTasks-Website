@@ -59,6 +59,7 @@ function Home() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [isBulkMode, setIsBulkMode] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [deleteRequest, setDeleteRequest] = useState(null);
@@ -73,6 +74,8 @@ function Home() {
   const undoTimer = useRef(null);
   const searchInputRef = useRef(null);
   const syncInProgress = useRef(false);
+  const accountMenuRef = useRef(null);
+  const accountButtonRef = useRef(null);
 
   const loadTodos = useCallback(async () => {
     setIsLoading(true);
@@ -162,6 +165,29 @@ function Home() {
       window.removeEventListener("offline", handleOffline);
     };
   }, [syncQueuedChanges]);
+
+  useEffect(() => {
+    if (!isAccountMenuOpen) return undefined;
+
+    const closeOnOutsidePress = (event) => {
+      if (!accountMenuRef.current?.contains(event.target)) {
+        setIsAccountMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setIsAccountMenuOpen(false);
+        accountButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isAccountMenuOpen]);
 
   const refreshCachedTodos = async () => {
     setTodos(await getCachedTodos(userId));
@@ -512,7 +538,50 @@ function Home() {
           <div className="topbar-actions">
             <button className="icon-button workspace-search-button" type="button" aria-label="Tìm kiếm công việc" onClick={() => searchInputRef.current?.focus()}><i className="fa-solid fa-magnifying-glass" /></button>
             <button className="icon-button" type="button" aria-label={darkMode ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} onClick={() => setDarkMode((current) => !current)}><i className={darkMode ? "fa-solid fa-sun" : "fa-solid fa-moon"} /></button>
-            <button className="account-button" type="button" onClick={() => { logout(); navigate("/", { replace: true }); }}><span className="avatar">{(user?.username || "U").slice(0, 1).toUpperCase()}</span><span className="account-button__label">Đăng xuất</span><i className="fa-solid fa-arrow-right-from-bracket" /></button>
+            <div className="account-menu" ref={accountMenuRef}>
+              <button
+                ref={accountButtonRef}
+                className="account-button"
+                type="button"
+                aria-label="Mở thông tin tài khoản"
+                aria-haspopup="dialog"
+                aria-expanded={isAccountMenuOpen}
+                aria-controls="account-menu-panel"
+                onClick={() => setIsAccountMenuOpen((isOpen) => !isOpen)}
+              >
+                <span className="avatar">{(user?.username || "U").slice(0, 1).toUpperCase()}</span>
+                <span className="account-button__label">Tài khoản</span>
+                <i className={`account-button__chevron fa-solid ${isAccountMenuOpen ? "fa-chevron-up" : "fa-chevron-down"}`} aria-hidden="true" />
+              </button>
+              {isAccountMenuOpen && (
+                <section
+                  className="account-menu__panel"
+                  id="account-menu-panel"
+                  role="dialog"
+                  aria-label="Thông tin tài khoản"
+                >
+                  <div className="account-menu__profile">
+                    <span className="avatar">{(user?.username || "U").slice(0, 1).toUpperCase()}</span>
+                    <span>
+                      <strong>{user?.username || "Thành viên"}</strong>
+                      <small>{user?.email || "Tài khoản Daily Tasks"}</small>
+                    </span>
+                  </div>
+                  <button
+                    className="account-menu__logout"
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      logout();
+                      navigate("/login", { replace: true });
+                    }}
+                  >
+                    <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true" />
+                    Đăng xuất
+                  </button>
+                </section>
+              )}
+            </div>
           </div>
         </header>
 

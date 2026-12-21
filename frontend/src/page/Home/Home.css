@@ -53,3 +53,14 @@ body:has(.workspace) { margin: 0; background: var(--surface); }
   .task-stats__cards { grid-template-columns: 1fr; gap: 9px; margin-top: 9px; }
   .task-stats.is-collapsed .task-stats__cards { display: none; }
 }
+.account-menu { position: relative; }
+.account-menu__panel { position: absolute; z-index: 30; top: calc(100% + 10px); right: 0; width: min(280px, calc(100vw - 24px)); padding: 8px; border: 1px solid var(--line); border-radius: 14px; color: var(--text); background: var(--card); box-shadow: 0 16px 36px rgb(15 23 42 / 18%); }
+.account-menu__profile { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line); }
+.account-menu__profile .avatar { width: 40px; height: 40px; }
+.account-menu__profile > span:last-child { display: grid; min-width: 0; gap: 3px; }
+.account-menu__profile strong, .account-menu__profile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu__profile strong { font-size: 13px; }
+.account-menu__profile small { color: var(--muted); font-size: 11px; }
+.account-menu__logout { display: flex; width: 100%; align-items: center; gap: 9px; margin-top: 6px; padding: 10px; border: 0; border-radius: 9px; color: var(--danger); background: transparent; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; }
+.account-menu__logout:hover { background: #fff1f2; }
+.workspace--dark .account-menu__logout:hover { background: #321c2b; }
