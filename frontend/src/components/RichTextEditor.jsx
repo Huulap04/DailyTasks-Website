@@ -58,7 +58,7 @@ function RichTextEditor({ id, name, value, onChange, placeholder, ariaLabel }) {
 
   const emitChange = () => {
     const nextValue = editorRef.current?.innerHTML || "";
-    lastValueRef.current = nextValue;
+    lastValueRef.current = sanitizeRichText(nextValue);
     onChange({ target: { name, value: nextValue } });
   };
   const rememberSelection = () => {
